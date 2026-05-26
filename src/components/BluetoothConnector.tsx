@@ -6,8 +6,15 @@ import { toast } from 'react-hot-toast';
 const ESP32_SERVICE_UUID = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
 const ESP32_CHARACTERISTIC_UUID = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
 
+export interface HardwareData {
+  voltage: number;
+  current: number;
+  power: number;
+  energy: number;
+}
+
 interface BluetoothConnectorProps {
-  onDataReceived: (value: number) => void;
+  onDataReceived: (data: HardwareData) => void;
   onConnectionChange: (connected: boolean) => void;
 }
 
@@ -26,7 +33,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({ onDataRe
       setIsConnecting(true);
       
       const requestOptions = {
-        acceptAllDevices: true,
+        filters: [{ name: 'ESP32_Energy_Monitor' }],
         optionalServices: [ESP32_SERVICE_UUID]
       };
       
@@ -83,10 +90,29 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({ onDataRe
     const decoder = new TextDecoder('utf-8');
     const dataString = decoder.decode(value);
     
-    // Attempt to parse string as float
-    const parsedValue = parseFloat(dataString);
-    if (!isNaN(parsedValue)) {
-      onDataReceived(parsedValue);
+    console.log('Received BLE Payload:', dataString);
+    
+    try {
+      // Split the comma-separated string: Voltage,Current,Power,Energy
+      const parts = dataString.trim().split(',');
+      
+      if (parts.length >= 4) {
+        const voltage = parseFloat(parts[0]);
+        const current = parseFloat(parts[1]);
+        const power = parseFloat(parts[2]);
+        const energy = parseFloat(parts[3]);
+        
+        // Basic validation
+        if (!isNaN(voltage) && !isNaN(current) && !isNaN(power) && !isNaN(energy)) {
+          onDataReceived({ voltage, current, power, energy });
+        } else {
+          console.warn('BLE payload contained invalid numbers:', dataString);
+        }
+      } else {
+        console.warn('Invalid BLE payload format. Expected 4 comma-separated values (Voltage,Current,Power,Energy). Received:', dataString);
+      }
+    } catch (e) {
+      console.warn('Failed to process BLE payload:', dataString, e);
     }
   };
 

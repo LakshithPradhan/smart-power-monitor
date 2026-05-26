@@ -33,7 +33,7 @@ export const History: React.FC = () => {
             id: record.id.toString(),
             date: recordDate.toLocaleDateString(),
             time: recordDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-            power: record.value
+            power: record.power
           };
         });
 

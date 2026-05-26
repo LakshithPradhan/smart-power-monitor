@@ -4,12 +4,12 @@ import { supabase } from '../lib/supabase';
 import { LiveChart } from '../components/LiveChart';
 import { ThresholdControl } from '../components/ThresholdControl';
 import { StatusIndicator } from '../components/StatusIndicator';
-import { RoomApplianceTracker } from '../components/RoomApplianceTracker';
-import { BluetoothConnector } from '../components/BluetoothConnector';
+import { Zap, Activity, Battery, Flame } from 'lucide-react';
+import { BluetoothConnector, HardwareData } from '../components/BluetoothConnector';
 
 interface Reading {
   id: string | number;
-  value: number;
+  power: number;
   created_at: string;
 }
 
@@ -17,6 +17,7 @@ export const Dashboard: React.FC = () => {
   const [readings, setReadings] = useState<Reading[]>([]);
   const [threshold, setThreshold] = useState<string>('150');
   const [currentValue, setCurrentValue] = useState<number | null>(null);
+  const [hardwareData, setHardwareData] = useState<HardwareData | null>(null);
   const [isBluetoothConnected, setIsBluetoothConnected] = useState<boolean>(false);
   const isBluetoothConnectedRef = useRef(false);
 
@@ -42,7 +43,7 @@ export const Dashboard: React.FC = () => {
       if (data && data.length > 0) {
         const sortedData = data.reverse(); // oldest to newest for the chart
         setReadings(sortedData);
-        setCurrentValue(sortedData[sortedData.length - 1].value);
+        setCurrentValue(sortedData[sortedData.length - 1].power);
       }
     };
     fetchInitialData();
@@ -51,6 +52,10 @@ export const Dashboard: React.FC = () => {
     const channel = supabase
       .channel('public:power_readings')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'power_readings' }, (payload) => {
+        // Ignore real-time updates if we are the ones sending data via Bluetooth
+        // to prevent duplicate data points on the graph
+        if (isBluetoothConnectedRef.current) return;
+
         const newReading = payload.new as Reading;
         
         setReadings((prev) => {
@@ -58,11 +63,11 @@ export const Dashboard: React.FC = () => {
           return updated.slice(-50); // Keep last 50 readings
         });
         
-        setCurrentValue(newReading.value);
+        setCurrentValue(newReading.power);
 
         // Check threshold
-        if (newReading.value > thresholdRef.current) {
-          toast.error(`High Power Alert: ${newReading.value} kW exceeded threshold!`, {
+        if (newReading.power > thresholdRef.current) {
+          toast.error(`High Power Alert: ${newReading.power} kW exceeded threshold!`, {
             style: {
               background: '#161B22',
               color: '#FF3B30',
@@ -78,23 +83,8 @@ export const Dashboard: React.FC = () => {
       })
       .subscribe();
 
-    // Data Generator saving directly to Supabase
-    const mockInterval = setInterval(async () => {
-      // Don't generate mock data if Bluetooth is connected
-      if (isBluetoothConnectedRef.current) return;
-
-      const mockVal = Math.floor(Math.random() * 100) + 80;
-      // Occasional spike
-      const isSpike = Math.random() > 0.8;
-      const finalVal = isSpike ? mockVal + 80 : mockVal;
-
-      // Save to Supabase (the real-time subscription will update the UI)
-      await supabase.from('power_readings').insert([{ value: finalVal }]);
-    }, 3000);
-
     return () => {
       supabase.removeChannel(channel);
-      clearInterval(mockInterval);
     };
   }, []);
 
@@ -102,6 +92,56 @@ export const Dashboard: React.FC = () => {
     <>
       <div className="status-banner">
         <StatusIndicator currentValue={currentValue} threshold={Number(threshold) || Infinity} />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', margin: '2rem 0' }}>
+        <div className="glass-panel" style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '1.5rem' }}>
+          <div style={{ backgroundColor: 'rgba(0, 255, 157, 0.1)', padding: '1rem', borderRadius: '12px', color: '#00FF9D' }}>
+            <Zap size={24} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '0.2rem', margin: 0 }}>Voltage</h3>
+            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              {hardwareData?.voltage?.toFixed(1) || '--'} <span style={{ fontSize: '1rem', color: 'var(--text-secondary)', fontWeight: 400 }}>V</span>
+            </div>
+          </div>
+        </div>
+        
+        <div className="glass-panel" style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '1.5rem' }}>
+          <div style={{ backgroundColor: 'rgba(56, 189, 248, 0.1)', padding: '1rem', borderRadius: '12px', color: '#38BDF8' }}>
+            <Activity size={24} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '0.2rem', margin: 0 }}>Current</h3>
+            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              {hardwareData?.current?.toFixed(2) || '--'} <span style={{ fontSize: '1rem', color: 'var(--text-secondary)', fontWeight: 400 }}>A</span>
+            </div>
+          </div>
+        </div>
+        
+        <div className="glass-panel" style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '1.5rem' }}>
+          <div style={{ backgroundColor: 'rgba(251, 191, 36, 0.1)', padding: '1rem', borderRadius: '12px', color: '#FBBF24' }}>
+            <Flame size={24} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '0.2rem', margin: 0 }}>Power</h3>
+            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              {hardwareData?.power?.toFixed(1) || '--'} <span style={{ fontSize: '1rem', color: 'var(--text-secondary)', fontWeight: 400 }}>W</span>
+            </div>
+          </div>
+        </div>
+        
+        <div className="glass-panel" style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '1.5rem' }}>
+          <div style={{ backgroundColor: 'rgba(167, 139, 250, 0.1)', padding: '1rem', borderRadius: '12px', color: '#A78BFA' }}>
+            <Battery size={24} />
+          </div>
+          <div>
+            <h3 style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '0.2rem', margin: 0 }}>Energy</h3>
+            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              {hardwareData?.energy?.toFixed(2) || '--'} <span style={{ fontSize: '1rem', color: 'var(--text-secondary)', fontWeight: 400 }}>kWh</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <main className="dashboard-grid">
@@ -112,8 +152,38 @@ export const Dashboard: React.FC = () => {
             </h2>
             <BluetoothConnector 
               onConnectionChange={setIsBluetoothConnected}
-              onDataReceived={async (value) => {
-                await supabase.from('power_readings').insert([{ value }]);
+              onDataReceived={async (data) => {
+                setHardwareData(data);
+                
+                // Update the graph and status immediately for snappy UI
+                const newReading = {
+                  id: Date.now().toString(),
+                  power: data.power,
+                  created_at: new Date().toISOString()
+                };
+                
+                setReadings((prev) => {
+                  const updated = [...prev, newReading];
+                  return updated.slice(-50);
+                });
+                setCurrentValue(data.power);
+
+                // Trigger alert locally if threshold exceeded
+                if (data.power > thresholdRef.current) {
+                  toast.error(`High Power Alert: ${data.power} kW exceeded threshold!`, {
+                    style: { background: '#161B22', color: '#FF3B30', border: '1px solid rgba(255, 59, 48, 0.3)' },
+                    iconTheme: { primary: '#FF3B30', secondary: '#161B22' },
+                    duration: 4000,
+                  });
+                }
+
+                // Send to DB in background
+                await supabase.from('power_readings').insert([{ 
+                  voltage: data.voltage,
+                  current: data.current,
+                  power: data.power,
+                  energy: data.energy
+                }]);
               }}
             />
           </div>
@@ -124,10 +194,6 @@ export const Dashboard: React.FC = () => {
 
         <ThresholdControl threshold={threshold} setThreshold={setThreshold} />
       </main>
-
-      <div style={{ marginTop: '2rem' }}>
-        <RoomApplianceTracker />
-      </div>
     </>
   );
 };

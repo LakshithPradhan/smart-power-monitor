@@ -11,7 +11,7 @@ import {
 
 interface Reading {
   id: number | string;
-  value: number;
+  power: number;
   created_at: string;
 }
 
@@ -67,7 +67,7 @@ export const LiveChart: React.FC<LiveChartProps> = ({ data }) => {
           />
           <Area 
             type="monotone" 
-            dataKey="value" 
+            dataKey="power" 
             stroke="#00FF9D" 
             strokeWidth={3}
             fillOpacity={1} 
